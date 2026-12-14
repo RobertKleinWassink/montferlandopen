@@ -5265,14 +5265,15 @@ function renderFinalsTablesLiveContent() {
 
   const pushMatchToTable = (gKey, orderRank, stageName, matchObj, pair, fallbackTable) => {
     if (!matchObj) return;
+    const p1 = pair && pair[0] ? pair[0].name : null;
+    const p2 = pair && pair[1] ? pair[1].name : null;
+    if (!p1 || !p2) return;
     const t = parseInt(matchObj.table, 10) || fallbackTable;
     if (!tablesMap[t]) tablesMap[t] = [];
     const s1 = parseInt(matchObj.s1, 10);
     const s2 = parseInt(matchObj.s2, 10);
     const isBo5 = isFinalMatchObj(matchObj);
     const played = isValidKnockoutScore(s1, s2, isBo5);
-    const p1 = pair && pair[0] ? pair[0].name : null;
-    const p2 = pair && pair[1] ? pair[1].name : null;
 
     tablesMap[t].push({
       gKey,
