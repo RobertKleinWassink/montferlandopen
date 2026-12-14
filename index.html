@@ -1545,6 +1545,19 @@
         </div>
       </div>
 
+      <div style="border-top:1px solid var(--border); padding-top:14px; margin-bottom:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <h3 style="font-size:0.95rem; font-weight:800; color:var(--text);">🧪 Testfunctie Groepsfase</h3>
+            <span style="font-size:0.78rem; color:var(--muted);">Genereer willekeurige geldige uitslagen voor alle groepswedstrijden (A- &amp; B-Poule) om de vervolgronde en standen te testen</span>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="generateRandomPouleResults()">🎲 Genereer alle poule-uitslagen</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="clearAllPouleResults()">🧹 Wis alle poule-uitslagen</button>
+          </div>
+        </div>
+      </div>
+
       <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center;">
         <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
           <button type="submit" class="btn btn-primary btn-sm">💾 Variabelen opslaan &amp; toepassen</button>
@@ -1991,6 +2004,79 @@ function saveTournamentSettings(e) {
   const statusEl = document.getElementById('settingsSavedNotice');
   if (statusEl) {
     statusEl.textContent = '✓ Opgeslagen!';
+    setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 2500);
+  }
+}
+
+function generateRandomPouleResults() {
+  if (!state.generated || !state.groups || !state.groups.A || !state.groups.B) {
+    alert('Start eerst het toernooi (via "Verdeel in A- & B-Poules en Start") voordat je poule-uitslagen kunt genereren.');
+    return;
+  }
+  const allPoules = [...(state.groups.A.poules || []), ...(state.groups.B.poules || [])];
+  if (allPoules.length === 0) {
+    alert('Er zijn nog geen groepen aangemaakt.');
+    return;
+  }
+  const hasExisting = allPoules.some(p =>
+    (p.matches || []).some(m => m.s1 !== '' || m.s2 !== '')
+  );
+  if (hasExisting && !confirm('Bestaande groepsuitslagen (A- & B-Poule) overschrijven met willekeurige testuitslagen?')) {
+    return;
+  }
+
+  let matchCount = 0;
+  allPoules.forEach(poule => {
+    const reqGames = getRequiredGamesForPoule(poule);
+    delete poule.manualOrder;
+    (poule.matches || []).forEach(m => {
+      const possible = [];
+      for (let s1 = 0; s1 <= reqGames; s1++) {
+        const s2 = reqGames - s1;
+        if (reqGames % 2 === 1 || s1 !== s2) {
+          possible.push([s1, s2]);
+        }
+      }
+      if (possible.length === 0) possible.push([reqGames, 0]);
+      const pick = possible[Math.floor(Math.random() * possible.length)];
+      m.s1 = pick[0];
+      m.s2 = pick[1];
+      delete m.lockedByPlayer;
+      matchCount++;
+    });
+  });
+
+  saveState();
+  renderAll();
+  refreshOpenLiveBoardIfVisible();
+  closeSettingsModal();
+  switchTab('tab-poules');
+  alert(`✓ ${matchCount} groepswedstrijden (A- & B-Poule) zijn gevuld met willekeurige uitslagen!`);
+}
+
+function clearAllPouleResults() {
+  if (!state.generated || !state.groups || !state.groups.A || !state.groups.B) {
+    alert('Er zijn nog geen groepen aangemaakt.');
+    return;
+  }
+  if (!confirm('Alle ingevoerde uitslagen in de groepsfase (A- & B-Poule) wissen?')) return;
+
+  const allPoules = [...(state.groups.A.poules || []), ...(state.groups.B.poules || [])];
+  allPoules.forEach(poule => {
+    delete poule.manualOrder;
+    (poule.matches || []).forEach(m => {
+      m.s1 = '';
+      m.s2 = '';
+      delete m.lockedByPlayer;
+    });
+  });
+
+  saveState();
+  renderAll();
+  refreshOpenLiveBoardIfVisible();
+  const statusEl = document.getElementById('settingsSavedNotice');
+  if (statusEl) {
+    statusEl.textContent = '🧹 Poule-uitslagen gewist';
     setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 2500);
   }
 }
