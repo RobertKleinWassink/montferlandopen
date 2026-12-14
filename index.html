@@ -2055,14 +2055,40 @@ function normalizeFinalsScheduleTables() {
   if (!state.groups || !state.groups.A || !state.groups.B) return;
 
   ['A', 'B'].forEach(gKey => {
-    const f = state.groups[gKey].finals;
+    const grp = state.groups[gKey];
+    const f = grp && grp.finals;
     if (!f) return;
+    const baseTable = gKey === 'A' ? 1 : 5;
+    const brackets = resolveGroupBrackets(gKey);
 
-    // Kwartfinales: eerst B-poule op Tafel 1..4, daarna A-poule op Tafel 1..4
+    // 1. Eerst de plaatsingswedstrijden (direct na de poule): A op T1..T4, B op T5..T8
+    let placeSeq = 0;
+    const slotTxt = gKey === 'A' ? 'Blok 1 • Plaatsing A (T1–T4)' : 'Blok 1 • Plaatsing B (T5–T8)';
+    [
+      { key: 'place3', pairs: brackets ? brackets.place3Pairs : null },
+      { key: 'place4', pairs: brackets ? brackets.place4Pairs : null },
+      { key: 'place5', pairs: brackets ? brackets.place5Pairs : null }
+    ].forEach(cat => {
+      if (!Array.isArray(f[cat.key])) return;
+      f[cat.key].forEach((m, i) => {
+        const pair = cat.pairs && cat.pairs[i];
+        const hasPlayers = !pair || Boolean(pair[0] || pair[1]);
+        if (hasPlayers) {
+          m.table = baseTable + (placeSeq % 4);
+          placeSeq++;
+        } else {
+          m.table = baseTable + (i % 4);
+        }
+        m.slotLabel = slotTxt;
+      });
+    });
+
+    // 2. Daarna de knock-outwedstrijden:
+    // Kwartfinales: A-poule op Tafel 1..4 en B-poule op Tafel 5..8
     if (Array.isArray(f.qf)) {
       f.qf.forEach((m, i) => {
-        m.table = i + 1;
-        m.slotLabel = gKey === 'B' ? 'Blok 1 (direct na poulefase)' : 'Blok 2 (na KF B-poule)';
+        m.table = baseTable + i;
+        m.slotLabel = gKey === 'A' ? 'Blok 2 • Kwartfinale A (T1–T4)' : 'Blok 2 • Kwartfinale B (T5–T8)';
       });
     }
 
@@ -2070,7 +2096,7 @@ function normalizeFinalsScheduleTables() {
     if (Array.isArray(f.sf)) {
       f.sf.forEach((m, i) => {
         m.table = gKey === 'A' ? (i + 1) : (i + 3);
-        m.slotLabel = 'Blok 3 (tegelijk op T1–T4)';
+        m.slotLabel = 'Blok 3 • Halve finales (T1–T4)';
       });
     }
 
@@ -2092,43 +2118,13 @@ function normalizeFinalsScheduleTables() {
 
       if (f.final[0]) {
         f.final[0].table = gKey === 'A' ? 1 : 2;
-        f.final[0].slotLabel = 'Blok 4 (na halve finales)';
+        f.final[0].slotLabel = 'Blok 4 • Finale (na HF)';
       }
       if (f.final[1]) {
         f.final[1].table = gKey === 'A' ? 3 : 4;
-        f.final[1].slotLabel = 'Blok 4 (tegelijk met finale)';
+        f.final[1].slotLabel = 'Blok 4 • Troostfinale';
       }
     }
-
-  });
-
-  // Verdeel alle actieve plaatsingswedstrijden van B- en A-poule gelijkmatig over Tafels 5 t/m 8
-  let placeSeq = 0;
-  ['B', 'A'].forEach(gKey => {
-    const grp = state.groups[gKey];
-    const f = grp && grp.finals;
-    if (!f) return;
-    const brackets = resolveGroupBrackets(gKey);
-    const slotTxt = gKey === 'B' ? 'Parallel T5–T8 (B-poule)' : 'Parallel T5–T8 (A-poule)';
-
-    [
-      { key: 'place3', pairs: brackets ? brackets.place3Pairs : null },
-      { key: 'place4', pairs: brackets ? brackets.place4Pairs : null },
-      { key: 'place5', pairs: brackets ? brackets.place5Pairs : null }
-    ].forEach(cat => {
-      if (!Array.isArray(f[cat.key])) return;
-      f[cat.key].forEach((m, i) => {
-        const pair = cat.pairs && cat.pairs[i];
-        const hasPlayers = !pair || Boolean(pair[0] || pair[1]);
-        if (hasPlayers) {
-          m.table = 5 + (placeSeq % 4);
-          placeSeq++;
-        } else {
-          m.table = 5 + (i % 4);
-        }
-        m.slotLabel = slotTxt;
-      });
-    });
   });
 }
 
@@ -3545,7 +3541,7 @@ function renderFinals() {
 
   const qfBoxHtml = hasQuarterFinals ? `
         <div class="bracket-box">
-          <h3>1. Kwartfinales — Tafels 1 t/m 4 <span class="badge badge-class">${gKey === 'B' ? '1e op T1–T4' : '2e op T1–T4 (na B)'}</span></h3>
+          <h3>1. Kwartfinales — ${gKey === 'A' ? 'Tafels 1 t/m 4' : 'Tafels 5 t/m 8'} <span class="badge badge-class">${gKey === 'A' ? 'A-Poule T1–T4' : 'B-Poule T5–T8'}</span></h3>
           <div class="match-list">
             ${grp.finals.qf.map((m, i) => {
               const pair = brackets.qfPairs[i];
@@ -3570,16 +3566,78 @@ function renderFinals() {
   const finRoundBadge = hasQuarterFinals ? 'Na Halve Finales' : 'Ronde 7';
 
   let html = `
+    ${(() => {
+      const hasSixthPlace = grp.poules.some(p => p.playerIds.length >= 6);
+      const hasFifthPlace = grp.poules.some(p => p.playerIds.length >= 5);
+      const baseTbl = gKey === 'A' ? 1 : 5;
+      const tblRangeLabel = gKey === 'A' ? 'Tafels 1 t/m 4' : 'Tafels 5 t/m 8';
+      const placementTitle = !hasQuarterFinals
+        ? `1. 🎯 Plaatsingswedstrijden — ${groupLabel} (Overige nrs. 2 t/m ${hasSixthPlace ? '6' : '5'})`
+        : (hasFifthPlace
+            ? `1. 🎯 Plaatsingswedstrijden — ${groupLabel} (Nummers 3, 4 & 5)`
+            : `1. 🎯 Plaatsingswedstrijden — ${groupLabel} (Nummers 3 & 4)`);
+      const placementSub = `Direct na de poulefase op ${tblRangeLabel} • Daarna volgen de knock-outwedstrijden`;
+      const place5BoxHtml = hasFifthPlace ? `
+        <div class="bracket-box">
+          <h3>${!hasQuarterFinals ? (hasSixthPlace ? 'Nummers 5 & 6 van de poules' : 'Nummers 5 van de groepen') : (isThreePouleGroup ? 'Overige nummers 5' : `Nummers 5 van de groepen (${gKey.toLowerCase()}5 & ${gKey.toLowerCase()}6)`)}</h3>
+          <div class="match-list">
+            ${(brackets.place5Pairs || []).map((pair, i) => {
+              if (!pair || (!pair[0] && !pair[1])) return '';
+              const existing = (grp.finals.place5 && grp.finals.place5[i])
+                ? grp.finals.place5[i]
+                : { id: `${gKey}_p5_${i + 1}`, label: `${gKey.toLowerCase()}${5 + i}`, desc: `Nummers 5 van de groepen`, table: baseTbl + (i % 4), slotLabel: `Blok 1 • Plaatsing ${gKey} (${gKey === 'A' ? 'T1–T4' : 'T5–T8'})`, s1: '', s2: '' };
+              if (!grp.finals.place5[i]) grp.finals.place5[i] = existing;
+              return renderKnockoutMatchRow(gKey, 'place5', i, existing, pair);
+            }).join('')}
+          </div>
+        </div>` : '';
+
+      return `
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">🏆 Hoofdtoernooi & Kruisfinales — ${groupLabel} (${hasQuarterFinals ? 'Nummers 1 & 2' : '3 Poulewinnaars + Beste nr. 2'})</h2>
-          <span style="font-size:0.84rem; color:var(--muted);">${mainSubtitle}</span>
+          <h2 class="card-title">${placementTitle}</h2>
+          <span style="font-size:0.84rem; color:var(--muted);">${placementSub}</span>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn btn-secondary" onclick="openFinalsTablesLiveOverlay()">🏓 Overzicht Tafels 1–8 (1 pagina)</button>
           <button type="button" class="btn btn-outline" onclick="printFinalsTableForms()">🖨️ Print Tafelformulieren (Vervolgronde)</button>
           ${anyFinalPlayed ? `<button type="button" class="btn btn-primary" onclick="openFinalStandingsModal()">🏅 Bekijk Einduitslag</button>` : ''}
+        </div>
+      </div>
+      <div class="bracket-grid">
+        <div class="bracket-box">
+          <h3>${!hasQuarterFinals ? 'Overige nrs. 2 & Nummers 3' : (isThreePouleGroup ? 'Overgebleven nr. 3 (niet in kwartfinale)' : `Nummers 3 van de groepen (${gKey.toLowerCase()}1 & ${gKey.toLowerCase()}2)`)}</h3>
+          <div class="match-list">
+            ${(brackets.place3Pairs || []).map((pair, i) => {
+              if (!pair || (!pair[0] && !pair[1])) return '';
+              const m = (grp.finals.place3 && grp.finals.place3[i]) || { id: `${gKey}_p3_${i + 1}`, label: `${gKey.toLowerCase()}${i + 1}`, desc: `Nummers 3 van de groepen`, table: baseTbl + (i % 2), slotLabel: `Blok 1 • Plaatsing ${gKey} (${gKey === 'A' ? 'T1–T4' : 'T5–T8'})`, s1: '', s2: '' };
+              if (!grp.finals.place3[i]) grp.finals.place3[i] = m;
+              return renderKnockoutMatchRow(gKey, 'place3', i, m, pair);
+            }).join('')}
+          </div>
+        </div>
+        <div class="bracket-box">
+          <h3>${!hasQuarterFinals ? '3e nr. 3 & Nummers 4' : (isThreePouleGroup ? 'Nummers 4 & 1e nr. 5' : `Nummers 4 van de groepen (${gKey.toLowerCase()}3 & ${gKey.toLowerCase()}4)`)}</h3>
+          <div class="match-list">
+            ${(brackets.place4Pairs || []).map((pair, i) => {
+              if (!pair || (!pair[0] && !pair[1])) return '';
+              const m = (grp.finals.place4 && grp.finals.place4[i]) || { id: `${gKey}_p4_${i + 1}`, label: `${gKey.toLowerCase()}${i + 3}`, desc: `Nummers 4 van de groepen`, table: baseTbl + 2 + (i % 2), slotLabel: `Blok 1 • Plaatsing ${gKey} (${gKey === 'A' ? 'T1–T4' : 'T5–T8'})`, s1: '', s2: '' };
+              if (!grp.finals.place4[i]) grp.finals.place4[i] = m;
+              return renderKnockoutMatchRow(gKey, 'place4', i, m, pair);
+            }).join('')}
+          </div>
+        </div>
+        ${place5BoxHtml}
+      </div>
+    </div>`;
+    })()}
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">2. 🏆 Knock-outwedstrijden &amp; Kruisfinales — ${groupLabel} (${hasQuarterFinals ? 'Nummers 1 & 2' : '3 Poulewinnaars + Beste nr. 2'})</h2>
+          <span style="font-size:0.84rem; color:var(--muted);">Na de plaatsingswedstrijden • ${mainSubtitle}</span>
         </div>
       </div>
       <div class="bracket-grid">
@@ -3607,72 +3665,6 @@ function renderFinals() {
         </div>
       </div>
     </div>
-
-    ${(() => {
-      const hasSixthPlace = grp.poules.some(p => p.playerIds.length >= 6);
-      const hasFifthPlace = grp.poules.some(p => p.playerIds.length >= 5);
-      const placementTitle = !hasQuarterFinals
-        ? `🎯 Plaatsingswedstrijden — ${groupLabel} (Overige nrs. 2 t/m ${hasSixthPlace ? '6' : '5'})`
-        : (hasFifthPlace
-            ? `🎯 Plaatsingswedstrijden — ${groupLabel} (Nummers 3, 4 & 5)`
-            : `🎯 Plaatsingswedstrijden — ${groupLabel} (Nummers 3 & 4)`);
-      const placementSub = !hasQuarterFinals
-        ? 'Iedereen speelt een 6e wedstrijd om de definitieve eindklassering'
-        : (isThreePouleGroup
-            ? 'Overgebleven nr. 3, nummers 4 en eventuele nummers 5'
-            : (hasFifthPlace
-                ? 'Nummers 3, 4 en 5 spelen hun plaatsingswedstrijd'
-                : 'Poules van 4 hebben geen nummers 5 — alleen nummers 3 en 4 spelen een plaatsingswedstrijd'));
-      const place5BoxHtml = hasFifthPlace ? `
-        <div class="bracket-box">
-          <h3>${!hasQuarterFinals ? (hasSixthPlace ? 'Nummers 5 & 6 van de poules' : 'Nummers 5 van de groepen') : (isThreePouleGroup ? 'Overige nummers 5' : `Nummers 5 van de groepen (${gKey.toLowerCase()}5 & ${gKey.toLowerCase()}6)`)}</h3>
-          <div class="match-list">
-            ${(brackets.place5Pairs || []).map((pair, i) => {
-              if (!pair || (!pair[0] && !pair[1])) return '';
-              const existing = (grp.finals.place5 && grp.finals.place5[i])
-                ? grp.finals.place5[i]
-                : { id: `${gKey}_p5_${i + 1}`, label: `${gKey.toLowerCase()}${5 + i}`, desc: `Nummers 5 van de groepen`, table: 5 + (i % 4), slotLabel: `Parallel T5–T8 (${gKey}-poule)`, s1: '', s2: '' };
-              if (!grp.finals.place5[i]) grp.finals.place5[i] = existing;
-              return renderKnockoutMatchRow(gKey, 'place5', i, existing, pair);
-            }).join('')}
-          </div>
-        </div>` : '';
-
-      return `
-    <div class="card">
-      <div class="card-header">
-        <div>
-          <h2 class="card-title">${placementTitle}</h2>
-          <span style="font-size:0.84rem; color:var(--muted);">${placementSub}</span>
-        </div>
-      </div>
-      <div class="bracket-grid">
-        <div class="bracket-box">
-          <h3>${!hasQuarterFinals ? 'Overige nrs. 2 & Nummers 3' : (isThreePouleGroup ? 'Overgebleven nr. 3 (niet in kwartfinale)' : `Nummers 3 van de groepen (${gKey.toLowerCase()}1 & ${gKey.toLowerCase()}2)`)}</h3>
-          <div class="match-list">
-            ${(brackets.place3Pairs || []).map((pair, i) => {
-              if (!pair || (!pair[0] && !pair[1])) return '';
-              const m = (grp.finals.place3 && grp.finals.place3[i]) || { id: `${gKey}_p3_${i + 1}`, label: `${gKey.toLowerCase()}${i + 1}`, desc: `Nummers 3 van de groepen`, table: 5 + (i % 2), slotLabel: `Parallel T5–T8 (${gKey}-poule)`, s1: '', s2: '' };
-              if (!grp.finals.place3[i]) grp.finals.place3[i] = m;
-              return renderKnockoutMatchRow(gKey, 'place3', i, m, pair);
-            }).join('')}
-          </div>
-        </div>
-        <div class="bracket-box">
-          <h3>${!hasQuarterFinals ? '3e nr. 3 & Nummers 4' : (isThreePouleGroup ? 'Nummers 4 & 1e nr. 5' : `Nummers 4 van de groepen (${gKey.toLowerCase()}3 & ${gKey.toLowerCase()}4)`)}</h3>
-          <div class="match-list">
-            ${(brackets.place4Pairs || []).map((pair, i) => {
-              if (!pair || (!pair[0] && !pair[1])) return '';
-              const m = (grp.finals.place4 && grp.finals.place4[i]) || { id: `${gKey}_p4_${i + 1}`, label: `${gKey.toLowerCase()}${i + 3}`, desc: `Nummers 4 van de groepen`, table: 7 + (i % 2), slotLabel: `Parallel T5–T8 (${gKey}-poule)`, s1: '', s2: '' };
-              if (!grp.finals.place4[i]) grp.finals.place4[i] = m;
-              return renderKnockoutMatchRow(gKey, 'place4', i, m, pair);
-            }).join('')}
-          </div>
-        </div>
-        ${place5BoxHtml}
-      </div>
-    </div>`;
-    })()}
   `;
 
   container.innerHTML = html;
@@ -4064,22 +4056,61 @@ function renderFinalsTableSlipSheet() {
     };
   };
 
-  // 1. Kwartfinales: eerst B-Poule op Tafels 1 t/m 4, daarna A-Poule op Tafels 1 t/m 4
-  ['B', 'A'].forEach(gKey => {
+  // 1. Eerst Plaatsingswedstrijden (direct na de poule): A-Poule op Tafels 1 t/m 4, B-Poule op Tafels 5 t/m 8
+  ['A', 'B'].forEach(gKey => {
     const grp = state.groups[gKey];
     const brackets = resolveGroupBrackets(gKey);
     if (!grp || !grp.finals || !brackets) return;
     const poolTitle = gKey === 'A' ? 'A-Poule' : 'B-Poule';
-    const sub = gKey === 'B'
-      ? 'Blok 1 direct na poulefase (Nummers 1 & 2 van de groepen)'
-      : 'Blok 2 op Tafels 1 t/m 4, na KF B-Poule (Nummers 1 & 2 van de groepen)';
-    const qfItems = (grp.finals.qf || []).map((m, i) => mapItem(m, (brackets.qfPairs || [])[i], i + 1));
-    if (qfItems.length > 0) {
-      pages.push(buildStagePage(poolTitle, 'Kwartfinales', sub, 'Tafels 1 t/m 4', qfItems));
+    const baseTbl = gKey === 'A' ? 1 : 5;
+    const tblLabel = gKey === 'A' ? 'Tafels 1 t/m 4' : 'Tafels 5 t/m 8';
+    const placeItems = [];
+    (brackets.place3Pairs || []).forEach((pair, i) => {
+      if (pair && (pair[0] || pair[1])) {
+        const m = (grp.finals.place3 && grp.finals.place3[i]) || { label: `${gKey.toLowerCase()}${i + 1}`, desc: 'Nummers 3 van de groepen', table: baseTbl + (i % 2) };
+        placeItems.push(mapItem(m, pair, baseTbl + (i % 2)));
+      }
+    });
+    (brackets.place4Pairs || []).forEach((pair, i) => {
+      if (pair && (pair[0] || pair[1])) {
+        const m = (grp.finals.place4 && grp.finals.place4[i]) || { label: `${gKey.toLowerCase()}${i + 3}`, desc: 'Nummers 4 van de groepen', table: baseTbl + 2 + (i % 2) };
+        placeItems.push(mapItem(m, pair, baseTbl + 2 + (i % 2)));
+      }
+    });
+    (brackets.place5Pairs || []).forEach((pair, i) => {
+      if (pair && (pair[0] || pair[1])) {
+        const m = (grp.finals.place5 && grp.finals.place5[i]) || { label: `${gKey.toLowerCase()}${5 + i}`, desc: 'Nummers 5 van de groepen', table: baseTbl + (i % 4) };
+        placeItems.push(mapItem(m, pair, baseTbl + (i % 4)));
+      }
+    });
+
+    if (placeItems.length > 0) {
+      pages.push(buildStagePage(
+        poolTitle,
+        'Plaatsingswedstrijden (Blok 1 — direct na poulefase)',
+        `Op ${tblLabel} (Nummers 3, 4 en 5 van de groepen)`,
+        tblLabel,
+        placeItems
+      ));
     }
   });
 
-  // 2. Halve Finales: per poule 1 pagina (A op Tafels 1 & 2, B op Tafels 3 & 4 — tegelijk gespeeld)
+  // 2. Daarna Kwartfinales: A-Poule op Tafels 1 t/m 4, B-Poule op Tafels 5 t/m 8
+  ['A', 'B'].forEach(gKey => {
+    const grp = state.groups[gKey];
+    const brackets = resolveGroupBrackets(gKey);
+    if (!grp || !grp.finals || !brackets) return;
+    const poolTitle = gKey === 'A' ? 'A-Poule' : 'B-Poule';
+    const sub = gKey === 'A'
+      ? 'Blok 2 (na plaatsingswedstrijden) op Tafels 1 t/m 4'
+      : 'Blok 2 (na plaatsingswedstrijden) op Tafels 5 t/m 8';
+    const qfItems = (grp.finals.qf || []).map((m, i) => mapItem(m, (brackets.qfPairs || [])[i], gKey === 'A' ? (i + 1) : (i + 5)));
+    if (qfItems.length > 0) {
+      pages.push(buildStagePage(poolTitle, 'Kwartfinales', sub, gKey === 'A' ? 'Tafels 1 t/m 4' : 'Tafels 5 t/m 8', qfItems));
+    }
+  });
+
+  // 3. Halve Finales: per poule 1 pagina (A op Tafels 1 & 2, B op Tafels 3 & 4 — tegelijk gespeeld)
   ['A', 'B'].forEach(gKey => {
     const grp = state.groups[gKey];
     const brackets = resolveGroupBrackets(gKey);
@@ -4098,7 +4129,7 @@ function renderFinalsTableSlipSheet() {
     }
   });
 
-  // 3. Finales (Best of 5): per poule 1 pagina (A op Tafel 1, B op Tafel 2 — na de Halve Finales)
+  // 4. Finales (Best of 5): per poule 1 pagina (A op Tafel 1, B op Tafel 2 — na de Halve Finales)
   ['A', 'B'].forEach(gKey => {
     const grp = state.groups[gKey];
     const brackets = resolveGroupBrackets(gKey);
@@ -4148,43 +4179,6 @@ function renderFinalsTableSlipSheet() {
           </div>
         </div>
       `);
-    }
-  });
-
-  // 4. Plaatsingswedstrijden: B-Poule en A-Poule parallel op Tafels 5 t/m 8
-  ['B', 'A'].forEach(gKey => {
-    const grp = state.groups[gKey];
-    const brackets = resolveGroupBrackets(gKey);
-    if (!grp || !grp.finals || !brackets) return;
-    const poolTitle = gKey === 'A' ? 'A-Poule' : 'B-Poule';
-    const placeItems = [];
-    (brackets.place3Pairs || []).forEach((pair, i) => {
-      if (pair && (pair[0] || pair[1])) {
-        const m = (grp.finals.place3 && grp.finals.place3[i]) || { label: `${gKey.toLowerCase()}${i + 1}`, desc: 'Nummers 3 van de groepen', table: 5 + (i % 2) };
-        placeItems.push(mapItem(m, pair, 5 + (i % 2)));
-      }
-    });
-    (brackets.place4Pairs || []).forEach((pair, i) => {
-      if (pair && (pair[0] || pair[1])) {
-        const m = (grp.finals.place4 && grp.finals.place4[i]) || { label: `${gKey.toLowerCase()}${i + 3}`, desc: 'Nummers 4 van de groepen', table: 7 + (i % 2) };
-        placeItems.push(mapItem(m, pair, 7 + (i % 2)));
-      }
-    });
-    (brackets.place5Pairs || []).forEach((pair, i) => {
-      if (pair && (pair[0] || pair[1])) {
-        const m = (grp.finals.place5 && grp.finals.place5[i]) || { label: `${gKey.toLowerCase()}${5 + i}`, desc: 'Nummers 5 van de groepen', table: 5 + (i % 4) };
-        placeItems.push(mapItem(m, pair, 5 + (i % 4)));
-      }
-    });
-
-    if (placeItems.length > 0) {
-      pages.push(buildStagePage(
-        poolTitle,
-        'Plaatsingswedstrijden',
-        'Parallel op Tafels 5 t/m 8 (Nummers 3, 4 en 5 van de groepen)',
-        'Tafels 5 t/m 8',
-        placeItems
-      ));
     }
   });
 
@@ -5210,39 +5204,21 @@ function renderFinalsTablesLiveContent() {
     });
   };
 
-  ['B', 'A'].forEach(gKey => {
+  ['A', 'B'].forEach(gKey => {
     const grp = state.groups[gKey];
     const brackets = resolveGroupBrackets(gKey);
     if (!grp || !grp.finals || !brackets) return;
+    const baseTbl = gKey === 'A' ? 1 : 5;
 
-    // Hoofdtoernooi op Tafels 1..4:
-    // orderRank 1: KF B-poule, 2: KF A-poule, 3: Halve Finales A & B, 4: Finales A & B
-    const qfRank = gKey === 'B' ? 1 : 2;
-    (grp.finals.qf || []).forEach((m, i) => {
-      pushMatchToTable(gKey, qfRank, 'Kwartfinale', m, (brackets.qfPairs || [])[i], i + 1);
-    });
-
-    (grp.finals.sf || []).forEach((m, i) => {
-      pushMatchToTable(gKey, 3, 'Halve Finale', m, (brackets.sfPairs || [])[i], gKey === 'A' ? i + 1 : i + 3);
-    });
-
-    const finList = getCfg().hasThirdPlaceMatch ? (grp.finals.final || []) : (grp.finals.final || []).slice(0, 1);
-    finList.forEach((m, i) => {
-      const stgName = i === 0 ? `Finale (Best of ${getCfg().finalBestOf || 5})` : '3e / 4e plaats (Best of 3)';
-      const fbTbl = i === 0 ? (gKey === 'A' ? 1 : 2) : (gKey === 'A' ? 3 : 4);
-      pushMatchToTable(gKey, 4, stgName, m, (brackets.finalPairs || [])[i], fbTbl);
-    });
-
-    // Plaatsingswedstrijden parallel op Tafels 5..8 (eerst B, dan A)
-    const placeBaseRank = gKey === 'B' ? 10 : 20;
+    // 1. Eerst de plaatsingswedstrijden (direct na de poule): orderRank 1, 2, 3
     (brackets.place3Pairs || []).forEach((pair, i) => {
       if (pair && (pair[0] || pair[1])) {
         const m = (grp.finals.place3 && grp.finals.place3[i]) || {
           label: `${gKey.toLowerCase()}${i + 1}`,
           desc: 'Nummers 3 van de groepen',
-          table: 5 + (i % 2)
+          table: baseTbl + (i % 2)
         };
-        pushMatchToTable(gKey, placeBaseRank + 1, 'Plaatsing nr. 3', m, pair, 5 + (i % 2));
+        pushMatchToTable(gKey, 1, 'Plaatsing nr. 3', m, pair, baseTbl + (i % 2));
       }
     });
 
@@ -5251,9 +5227,9 @@ function renderFinalsTablesLiveContent() {
         const m = (grp.finals.place4 && grp.finals.place4[i]) || {
           label: `${gKey.toLowerCase()}${i + 3}`,
           desc: 'Nummers 4 van de groepen',
-          table: 7 + (i % 2)
+          table: baseTbl + 2 + (i % 2)
         };
-        pushMatchToTable(gKey, placeBaseRank + 2, 'Plaatsing nr. 4', m, pair, 7 + (i % 2));
+        pushMatchToTable(gKey, 2, 'Plaatsing nr. 4', m, pair, baseTbl + 2 + (i % 2));
       }
     });
 
@@ -5262,10 +5238,26 @@ function renderFinalsTablesLiveContent() {
         const m = (grp.finals.place5 && grp.finals.place5[i]) || {
           label: `${gKey.toLowerCase()}${5 + i}`,
           desc: 'Nummers 5 van de groepen',
-          table: 5 + (i % 4)
+          table: baseTbl + (i % 4)
         };
-        pushMatchToTable(gKey, placeBaseRank + 3, 'Plaatsing nr. 5', m, pair, 5 + (i % 4));
+        pushMatchToTable(gKey, 3, 'Plaatsing nr. 5', m, pair, baseTbl + (i % 4));
       }
+    });
+
+    // 2. Daarna de knock-outwedstrijden: KF (orderRank 10), HF (orderRank 20), Finale (orderRank 30)
+    (grp.finals.qf || []).forEach((m, i) => {
+      pushMatchToTable(gKey, 10, 'Kwartfinale', m, (brackets.qfPairs || [])[i], baseTbl + i);
+    });
+
+    (grp.finals.sf || []).forEach((m, i) => {
+      pushMatchToTable(gKey, 20, 'Halve Finale', m, (brackets.sfPairs || [])[i], gKey === 'A' ? i + 1 : i + 3);
+    });
+
+    const finList = getCfg().hasThirdPlaceMatch ? (grp.finals.final || []) : (grp.finals.final || []).slice(0, 1);
+    finList.forEach((m, i) => {
+      const stgName = i === 0 ? `Finale (Best of ${getCfg().finalBestOf || 5})` : '3e / 4e plaats (Best of 3)';
+      const fbTbl = i === 0 ? (gKey === 'A' ? 1 : 2) : (gKey === 'A' ? 3 : 4);
+      pushMatchToTable(gKey, 30, stgName, m, (brackets.finalPairs || [])[i], fbTbl);
     });
   });
 
@@ -5328,7 +5320,7 @@ function renderFinalsTablesLiveContent() {
       <div class="ft-card ${isMain ? 'main-tables' : 'place-tables'}">
         <div class="ft-card-head">
           <h3>Tafel ${tNum}</h3>
-          <span class="ft-sub-tag">${isMain ? 'Hoofdtoernooi' : 'Plaatsing'}</span>
+          <span class="ft-sub-tag">${isMain ? 'A-Poule (t/m KF)' : 'B-Poule (t/m KF)'}</span>
         </div>
         ${matchesHtml}
       </div>
@@ -5855,12 +5847,13 @@ function collectMatchesForTable(tableNum) {
         });
       };
 
-      (grp.finals.qf || []).forEach((m, i) => pushKo('qf', i, m, (brackets.qfPairs || [])[i], i + 1));
+      const baseTbl = gKey === 'A' ? 1 : 5;
+      (grp.finals.place3 || []).forEach((m, i) => pushKo('place3', i, m, (brackets.place3Pairs || [])[i], baseTbl + (i % 2)));
+      (grp.finals.place4 || []).forEach((m, i) => pushKo('place4', i, m, (brackets.place4Pairs || [])[i], baseTbl + 2 + (i % 2)));
+      (grp.finals.place5 || []).forEach((m, i) => pushKo('place5', i, m, (brackets.place5Pairs || [])[i], baseTbl + (i % 4)));
+      (grp.finals.qf || []).forEach((m, i) => pushKo('qf', i, m, (brackets.qfPairs || [])[i], baseTbl + i));
       (grp.finals.sf || []).forEach((m, i) => pushKo('sf', i, m, (brackets.sfPairs || [])[i], gKey === 'A' ? i + 1 : i + 3));
       (grp.finals.final || []).forEach((m, i) => pushKo('final', i, m, (brackets.finalPairs || [])[i], i === 0 ? (gKey === 'A' ? 1 : 2) : (gKey === 'A' ? 3 : 4)));
-      (grp.finals.place3 || []).forEach((m, i) => pushKo('place3', i, m, (brackets.place3Pairs || [])[i], 5 + (i % 2)));
-      (grp.finals.place4 || []).forEach((m, i) => pushKo('place4', i, m, (brackets.place4Pairs || [])[i], 7 + (i % 2)));
-      (grp.finals.place5 || []).forEach((m, i) => pushKo('place5', i, m, (brackets.place5Pairs || [])[i], 5 + (i % 4)));
     });
   }
 
