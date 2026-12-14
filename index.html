@@ -3047,8 +3047,9 @@ function resolveGroupBrackets(groupKey) {
 
   const numPoules = grp.poules.length;
   const standings = grp.poules.map(p => computePouleStandings(p));
+  const pouleDoneFlags = grp.poules.map(p => isPouleFullyPlayed(p));
   const getRank = (pouleIdx, rankIdx) => {
-    if (!standings[pouleIdx]) return null;
+    if (!pouleDoneFlags[pouleIdx] || !standings[pouleIdx]) return null;
     const row = standings[pouleIdx][rankIdx];
     return row ? row.player : null;
   };
@@ -5818,9 +5819,10 @@ function collectMatchesForTable(tableNum) {
   });
 
   const allPoulesDone = areAllGroupPouleMatchesPlayed('A') && areAllGroupPouleMatchesPlayed('B');
+  const anyPouleDone = ['A', 'B'].some(gk => (state.groups?.[gk]?.poules || []).some(p => isPouleFullyPlayed(p)));
   const koMatches = [];
 
-  if (allPoulesDone) {
+  if (anyPouleDone) {
     ['B', 'A'].forEach(gKey => {
       const grp = state.groups?.[gKey];
       const brackets = resolveGroupBrackets(gKey);
@@ -6076,8 +6078,8 @@ function renderMobileTableEntryView(isPreview = false, customError = '', loadedF
   let matchesHtml = '';
   let phaseLabel = 'Groepsfase • Uitslagen invullen';
 
-  if (allPoulesDone) {
-    phaseLabel = '🏆 Vervolgronde • Uitslagen invullen';
+  if (allPoulesDone || koMatches.length > 0) {
+    phaseLabel = allPoulesDone ? '🏆 Vervolgronde • Uitslagen invullen' : '🏓 Groepsfase & bekende vervolgwedstrijden';
     const sortedKo = [...koMatches].sort((a, b) => Number(a.locked) - Number(b.locked));
     if (sortedKo.length === 0) {
       matchesHtml = `
